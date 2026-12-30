@@ -209,11 +209,11 @@ namespace CompactPcUsageBar
             foreach (var fan in sample.Fans.Where(fan => fan.Speed.HasValue))
             {
                 if (fan.Name == Fan.CpuName || fan.Group == FanGroup.Nzxt)
-                    AddReading(fan.Name, FanSpeed(fan), Amber);
+                    AddReading(fan.Name, fan.Value, Amber);
             }
 
             var gpuSpeeds = sample.Fans.Where(fan => fan.Group == FanGroup.Gpu && fan.Speed > 0)
-                .Select(FanSpeed).ToArray();
+                .Select(fan => fan.Value).ToArray();
             if (gpuSpeeds.Length > 0)
                 AddReading("FAN_GPU", String.Join("/", gpuSpeeds), Amber);
 
@@ -248,11 +248,6 @@ namespace CompactPcUsageBar
             string separator = parts.Count == 0 ? "" : " ";
             parts.Add(new Part { Text = separator + name + " ", Color = LabelInk, Font = label });
             parts.Add(new Part { Text = reading, Color = color, Font = bold });
-        }
-
-        private static string FanSpeed(Fan fan)
-        {
-            return fan.Speed.Value.ToString(CultureInfo.CurrentCulture) + (fan.Unit == "%" ? "%" : "");
         }
 
         protected override void OnPaint(PaintEventArgs e)
