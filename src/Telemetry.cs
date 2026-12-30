@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Security.Principal;
 using HidSharp;
 using LibreHardwareMonitor.Hardware;
 
@@ -65,6 +66,13 @@ namespace CompactPcUsageBar
         private readonly DiskRates diskRates = new DiskRates();
         private SystemTimes previousTimes;
         private bool havePreviousTimes;
+        private readonly bool isAdministrator;
+
+        public Telemetry()
+        {
+            using (var identity = WindowsIdentity.GetCurrent())
+                isAdministrator = new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+        }
 
         public Sample Read()
         {
@@ -188,8 +196,15 @@ namespace CompactPcUsageBar
 
             if (!boardFans.Exists(fan => fan.Name == "CPU fan"))
                 boardFans.Insert(0, new Fan("CPU fan", null));
-            sample.BoardStatus = boardFans[0].Speed.HasValue ? null :
-                "Check PawnIO and the CPU_FAN header";
+            if (!boardFans[0].Speed.HasValue)
+            {
+                if (!LibreHardwareMonitor.PawnIo.PawnIo.IsInstalled)
+                    sample.BoardStatus = "Install PawnIO for CPU fan RPM";
+                else if (!isAdministrator)
+                    sample.BoardStatus = "Run as administrator for CPU fan RPM";
+                else
+                    sample.BoardStatus = "CPU_FAN sensor unavailable";
+            }
             sample.Fans.AddRange(boardFans);
         }
 

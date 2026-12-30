@@ -9,7 +9,7 @@ A small, always-on-top Windows bar for CPU, RAM, GPU, disk space and fan speeds.
 1. On 64-bit Windows 10 or 11 with .NET Framework 4.8, run `.\build.ps1`. The build fetches and verifies the Libre Hardware Monitor 0.9.6 release.
 2. Run `.\register-app.ps1` to add the Start menu entry and register the executable for your Windows account.
 3. Open **Compact PC Usage Bar** from Start or run `.\bin\CompactPcUsageBar.exe`.
-4. For motherboard fan readings, install the signed [PawnIO driver](https://github.com/namazso/PawnIO.Setup/releases/latest), then restart the bar. Windows may require administrator approval to install the driver.
+4. For motherboard fan readings, install the signed [PawnIO driver](https://github.com/namazso/PawnIO.Setup/releases/latest), then close the bar and start it with **Run as administrator**. Windows prompts before granting access to the driver.
 
 ## Read the bar
 

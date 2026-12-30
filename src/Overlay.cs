@@ -82,6 +82,7 @@ namespace CompactPcUsageBar
         private readonly Preferences preferences = Preferences.Load();
         private readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 2000 };
         private readonly NotifyIcon tray = new NotifyIcon();
+        private readonly Icon trayIcon;
         private readonly ContextMenuStrip menu = new ContextMenuStrip();
         private readonly ContextMenuStrip trayMenu = new ContextMenuStrip();
         private readonly Font label = new Font("Segoe UI", 8.25f, FontStyle.Regular);
@@ -116,7 +117,8 @@ namespace CompactPcUsageBar
             PopulateMenu(menu);
             ContextMenuStrip = menu;
             PopulateMenu(trayMenu);
-            tray.Icon = Icon;
+            trayIcon = LoadTrayIcon();
+            tray.Icon = trayIcon ?? Icon;
             tray.Text = Text;
             tray.ContextMenuStrip = trayMenu;
             tray.DoubleClick += (sender, args) => SetHidden(false);
@@ -197,15 +199,15 @@ namespace CompactPcUsageBar
             parts.Clear();
             int left = Pixels(5);
             AddMetric(ref left, "CPU", sample.Cpu);
-            AddMetric(ref left, "RAM", sample.Ram);
-            AddMetric(ref left, "GPU", sample.Gpu);
-            AddMetric(ref left, "Disk", sample.Disk);
+            AddMetric(ref left, " RAM", sample.Ram);
+            AddMetric(ref left, " GPU", sample.Gpu);
+            AddMetric(ref left, " Disk", sample.Disk);
 
             Fan cpu = sample.Fans.FirstOrDefault(fan => fan.Name == "CPU fan");
             var nzxt = sample.Fans.Where(fan => fan.Group == FanGroup.Nzxt).ToArray();
-            AddPart(ref left, "  |  CPU fan ", LabelInk, label);
+            AddPart(ref left, " | CPU fan ", LabelInk, label);
             AddFan(ref left, cpu);
-            AddPart(ref left, "  NZXT ", LabelInk, label);
+            AddPart(ref left, " NZXT ", LabelInk, label);
             for (int index = 0; index < Math.Max(3, nzxt.Length); index++)
             {
                 if (index > 0) AddPart(ref left, "/", LabelInk, label);
@@ -213,7 +215,7 @@ namespace CompactPcUsageBar
             }
 
             var gpu = sample.Fans.Where(fan => fan.Group == FanGroup.Gpu).ToArray();
-            AddPart(ref left, "  GPU fan ", LabelInk, label);
+            AddPart(ref left, " GPU fan ", LabelInk, label);
             for (int index = 0; index < Math.Max(1, gpu.Length); index++)
             {
                 if (index > 0) AddPart(ref left, "/", LabelInk, label);
@@ -235,8 +237,7 @@ namespace CompactPcUsageBar
         {
             AddPart(ref left, name + " ", LabelInk, label);
             Color color = !percent.HasValue ? LabelInk : percent >= 90 ? Rose : percent >= 75 ? Yellow : Green;
-            AddPart(ref left, Percent(percent), color, bold, "100%");
-            left += Pixels(5);
+            AddPart(ref left, Percent(percent), color, bold);
         }
 
         private void AddFan(ref int left, Fan fan)
@@ -244,14 +245,12 @@ namespace CompactPcUsageBar
             bool available = fan != null && fan.Speed.HasValue;
             string unit = fan == null ? "RPM" : fan.Unit;
             string value = !available ? "·" : fan.Speed.Value.ToString(CultureInfo.CurrentCulture) + (unit == "%" ? "%" : "");
-            AddPart(ref left, value, available ? Ink : LabelInk, bold, unit == "%" ? "100%" : "0000");
+            AddPart(ref left, value, available ? Ink : LabelInk, bold);
         }
 
-        private void AddPart(ref int left, string text, Color color, Font font, string typical = null)
+        private void AddPart(ref int left, string text, Color color, Font font)
         {
             int width = TextRenderer.MeasureText(text, font, Size.Empty, TextFlags).Width;
-            if (typical != null)
-                width = Math.Max(width, TextRenderer.MeasureText(typical, font, Size.Empty, TextFlags).Width);
             parts.Add(new Part { Text = text, Left = left, Width = width, Color = color, Font = font });
             left += width;
         }
@@ -456,6 +455,7 @@ namespace CompactPcUsageBar
                 else
                     pending.ContinueWith(task => { if (telemetry != null) telemetry.Dispose(); }, TaskScheduler.Default);
                 tray.Dispose();
+                if (trayIcon != null) trayIcon.Dispose();
                 menu.Dispose();
                 trayMenu.Dispose();
                 if (details != null) details.Dispose();
