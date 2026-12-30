@@ -13,9 +13,9 @@ A small, always-on-top Windows bar for CPU, RAM, GPU, disk activity, network tra
 
 ## Read the bar
 
-1. **CPU, RAM and GPU** show usage as percentages. **DISK** shows combined read/write rates and **NET** shows combined download/upload rates. Both use KB/s or MB/s based on the speed.
-2. **FAN_CPU** shows the CPU fan. **FAN_1**, **FAN_2** and **FAN_3** are the NZXT channels. **FAN_GPU** lists the GPU fan speeds in order. Fan speeds are in RPM unless the driver reports a percentage. A fan appears when its sensor has a reading, including 0 RPM.
-3. Click the bar for total disk space, individual drives, and fan details. NET counts active network interfaces, excluding loopback and tunnels.
+1. **CPU, RAM and GPU** show usage as percentages. **DISK** shows total read and write throughput. **NET** shows total download and upload throughput. The bar rounds each total to a whole KB/s or MB/s.
+2. **FAN_CPU** shows the CPU fan. **FAN_1**, **FAN_2** and **FAN_3** are the NZXT channels. **FAN_GPU** appears when a GPU fan is spinning. Fan speeds are in RPM unless the driver reports a percentage.
+3. Click the bar for separate transfer rates, disk capacity, and fan readings, including paused GPU fans. NET counts active network interfaces, excluding loopback and tunnels.
 4. Drag the bar to move it. Right-click to hide it in the tray or exit. Double-click its green PC tray icon to bring it back.
 
 The bar reads the three speed channels of supported NZXT Smart Device V2 and RGB & Fan Controller models, including USB `1E71:2006`. Keep NZXT CAM running to enable the controller’s telemetry stream. The controller reports one tachometer per channel. If multiple fans share a splitter, they share that channel's reading. Motherboard and GPU fan readings depend on the sensors each device exposes.

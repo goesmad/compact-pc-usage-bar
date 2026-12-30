@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
-using System.Drawing.Text;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -77,12 +76,8 @@ namespace CompactPcUsageBar
         private static readonly Color Green = Color.FromArgb(91, 248, 116);
         private static readonly Color Yellow = Color.FromArgb(255, 221, 80);
         private static readonly Color Rose = Color.FromArgb(255, 102, 120);
-        private readonly StringFormat stripFormat = new StringFormat(StringFormat.GenericTypographic)
-        {
-            FormatFlags = StringFormatFlags.FitBlackBox | StringFormatFlags.NoClip |
-                StringFormatFlags.NoWrap | StringFormatFlags.MeasureTrailingSpaces,
-            LineAlignment = StringAlignment.Center
-        };
+        private const TextFormatFlags TextFlags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine |
+            TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix;
 
         private readonly Preferences preferences = Preferences.Load();
         private readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 2000 };
@@ -205,8 +200,8 @@ namespace CompactPcUsageBar
             AddMetric("CPU", sample.Cpu);
             AddMetric("RAM", sample.Ram);
             AddMetric("GPU", sample.Gpu);
-            AddReading("DISK", Rates(sample.ReadRate, sample.WriteRate), Ink);
-            AddReading("NET", Rates(sample.DownloadRate, sample.UploadRate), Ink);
+            AddReading("DISK", TotalRate(sample.ReadRate, sample.WriteRate), Ink);
+            AddReading("NET", TotalRate(sample.DownloadRate, sample.UploadRate), Ink);
 
             foreach (var fan in sample.Fans.Where(fan => fan.Speed.HasValue))
             {
@@ -214,26 +209,26 @@ namespace CompactPcUsageBar
                     AddReading(fan.Name, FanSpeed(fan), Ink);
             }
 
-            var gpuSpeeds = sample.Fans.Where(fan => fan.Group == FanGroup.Gpu && fan.Speed.HasValue)
+            var gpuSpeeds = sample.Fans.Where(fan => fan.Group == FanGroup.Gpu && fan.Speed > 0)
                 .Select(FanSpeed).ToArray();
             if (gpuSpeeds.Length > 0)
                 AddReading("FAN_GPU", String.Join("/", gpuSpeeds), Ink);
 
             AccessibleDescription = String.Concat(parts.Select(part => part.Text));
-            float left = Pixels(5);
+            int left = Pixels(5);
             using (var graphics = Graphics.FromHwnd(IntPtr.Zero))
             {
-                graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
                 foreach (var part in parts)
                 {
                     part.Left = left;
-                    left += graphics.MeasureString(part.Text, part.Font, PointF.Empty, stripFormat).Width;
+                    part.Width = TextRenderer.MeasureText(graphics, part.Text, part.Font, Size.Empty, TextFlags).Width;
+                    left += part.Width;
                 }
             }
 
             int oldRight = Right;
             bool atRight = Visible && oldRight == Screen.FromRectangle(Bounds).WorkingArea.Right;
-            ClientSize = new Size((int)Math.Ceiling(left) + Pixels(5), Pixels(19));
+            ClientSize = new Size(left + Pixels(5), Pixels(19));
             if (atRight) Left = oldRight - Width;
             if (Visible && !dragging) KeepOnScreen(false);
             Invalidate();
@@ -260,14 +255,10 @@ namespace CompactPcUsageBar
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
-            e.Graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             foreach (var part in parts)
             {
-                using (var brush = new SolidBrush(part.Color))
-                {
-                    var bounds = new RectangleF(part.Left, 0, ClientSize.Width - part.Left, ClientSize.Height);
-                    e.Graphics.DrawString(part.Text, part.Font, brush, bounds, stripFormat);
-                }
+                var bounds = new Rectangle(part.Left, 0, part.Width, ClientSize.Height);
+                TextRenderer.DrawText(e.Graphics, part.Text, part.Font, bounds, part.Color, TextFlags);
             }
         }
 
@@ -380,6 +371,14 @@ namespace CompactPcUsageBar
             return (bytes / gib).ToString("0.#") + " GiB";
         }
 
+        private static string TotalRate(double? first, double? second)
+        {
+            if (!first.HasValue && !second.HasValue) return "·";
+            double bytes = (first ?? 0) + (second ?? 0);
+            if (bytes >= 1000000) return (bytes / 1000000).ToString("0") + " MB/s";
+            return (bytes / 1000).ToString("0") + " KB/s";
+        }
+
         private static string Rates(double? first, double? second)
         {
             if (!first.HasValue && !second.HasValue) return "·";
@@ -481,7 +480,6 @@ namespace CompactPcUsageBar
                 trayMenu.Dispose();
                 if (details != null) details.Dispose();
                 if (Icon != null) Icon.Dispose();
-                stripFormat.Dispose();
                 label.Dispose();
                 bold.Dispose();
             }
@@ -491,7 +489,7 @@ namespace CompactPcUsageBar
         private sealed class Part
         {
             public string Text;
-            public float Left;
+            public int Left, Width;
             public Color Color;
             public Font Font;
         }
