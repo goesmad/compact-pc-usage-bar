@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using HidSharp;
@@ -14,6 +15,7 @@ namespace CompactPcUsageBar
 
     internal sealed class Fan
     {
+        public const string CpuName = "FAN_CPU";
         public readonly string Name;
         public readonly int? Speed;
         public readonly string Unit;
@@ -52,6 +54,8 @@ namespace CompactPcUsageBar
         public long TotalDisk;
         public double? ReadRate;
         public double? WriteRate;
+        public double? DownloadRate;
+        public double? UploadRate;
         public string GpuName;
         public string BoardStatus;
         public string NzxtStatus;
@@ -64,6 +68,7 @@ namespace CompactPcUsageBar
         private Computer hardware;
         private readonly NzxtFans nzxt = new NzxtFans();
         private readonly DiskRates diskRates = new DiskRates();
+        private readonly NetworkRates networkRates = new NetworkRates();
         private SystemTimes previousTimes;
         private bool havePreviousTimes;
         private readonly bool isAdministrator;
@@ -83,7 +88,6 @@ namespace CompactPcUsageBar
             sample.Fans.AddRange(nzxt.Read());
             sample.NzxtStatus = nzxt.Status;
             sample.Fans.AddRange(gpuFans);
-            if (gpuFans.Count == 0) sample.Fans.Add(new Fan("GPU fan", null, group: FanGroup.Gpu));
             return sample;
         }
 
@@ -128,6 +132,7 @@ namespace CompactPcUsageBar
             if (sample.TotalDisk > 0)
                 sample.Disk = (int)Math.Round(100.0 * sample.UsedDisk / sample.TotalDisk);
             diskRates.Read(sample);
+            networkRates.Read(sample);
         }
 
         private void ReadHardware(Sample sample, List<Fan> gpuFans)
@@ -145,7 +150,6 @@ namespace CompactPcUsageBar
                     Trace.WriteLine(exception);
                     computer.Close();
                     sample.BoardStatus = "Motherboard readings unavailable";
-                    sample.Fans.Add(new Fan("CPU fan", null));
                     return;
                 }
             }
@@ -194,9 +198,7 @@ namespace CompactPcUsageBar
                 catch (Exception exception) { Trace.WriteLine(exception); }
             }
 
-            if (!boardFans.Exists(fan => fan.Name == "CPU fan"))
-                boardFans.Insert(0, new Fan("CPU fan", null));
-            if (!boardFans[0].Speed.HasValue)
+            if (!boardFans.Exists(fan => fan.Name == Fan.CpuName && fan.Speed.HasValue))
             {
                 if (!LibreHardwareMonitor.PawnIo.PawnIo.IsInstalled)
                     sample.BoardStatus = "Install PawnIO for CPU fan RPM";
@@ -218,8 +220,9 @@ namespace CompactPcUsageBar
                     bool cpu = sensor.Name.Equals("CPU Fan", StringComparison.OrdinalIgnoreCase) ||
                         (sensor.Index == 0 && board.Name.IndexOf("B450 I AORUS PRO WIFI", StringComparison.OrdinalIgnoreCase) >= 0);
                     var speed = Rounded(sensor.Value);
-                    if (cpu) fans.Insert(0, new Fan("CPU fan", speed));
-                    else if (speed.HasValue) fans.Add(new Fan(sensor.Name, speed));
+                    if (!speed.HasValue) continue;
+                    if (cpu) fans.Insert(0, new Fan(Fan.CpuName, speed));
+                    else fans.Add(new Fan(sensor.Name, speed));
                 }
             }
         }
@@ -269,19 +272,25 @@ namespace CompactPcUsageBar
                 .OrderBy(device => device.DevicePath).ToArray();
             Status = devices.Length == 0 ? "NZXT controller not detected" : null;
 
-            for (int deviceIndex = 0; deviceIndex < Math.Max(1, devices.Length); deviceIndex++)
+            for (int deviceIndex = 0; deviceIndex < devices.Length; deviceIndex++)
             {
-                int[] speeds = deviceIndex < devices.Length ? ReadDevice(devices[deviceIndex]) : null;
-                if (speeds == null && devices.Length > 0) Status = "Open NZXT CAM for fan readings";
+                var speeds = ReadDevice(devices[deviceIndex]);
+                if (speeds == null)
+                {
+                    Status = "Open NZXT CAM for fan readings";
+                    continue;
+                }
 
-                string prefix = devices.Length > 1 ? "NZXT " + (deviceIndex + 1) + " fan " : "NZXT fan ";
-                for (int channel = 0; channel < 3; channel++)
-                    yield return new Fan(prefix + (channel + 1), speeds == null ? (int?)null : speeds[channel],
-                        group: FanGroup.Nzxt);
+                for (int channel = 0; channel < speeds.Length; channel++)
+                {
+                    if (speeds[channel].HasValue)
+                        yield return new Fan("FAN_" + (deviceIndex * speeds.Length + channel + 1), speeds[channel],
+                            group: FanGroup.Nzxt);
+                }
             }
         }
 
-        private static int[] ReadDevice(HidDevice device)
+        private static int?[] ReadDevice(HidDevice device)
         {
             try
             {
@@ -298,11 +307,12 @@ namespace CompactPcUsageBar
                         // The first byte is the device's HID report ID.
                         if (count < 30 || report[0] != 0x67 || report[1] != 0x02) continue;
 
-                        var speeds = new int[3];
+                        var speeds = new int?[3];
                         for (int channel = 0; channel < speeds.Length; channel++)
                         {
                             int offset = 24 + channel * 2;
-                            speeds[channel] = report[offset] | report[offset + 1] << 8;
+                            int rpm = report[offset] | report[offset + 1] << 8;
+                            if (rpm > 0 || report[16 + channel] != 0) speeds[channel] = rpm;
                         }
                         return speeds;
                     }
@@ -312,6 +322,69 @@ namespace CompactPcUsageBar
             catch (TimeoutException) { }
             catch (UnauthorizedAccessException) { }
             return null;
+        }
+    }
+
+    internal sealed class NetworkRates
+    {
+        private Dictionary<string, NetworkCounters> previous = new Dictionary<string, NetworkCounters>();
+        private long previousTick;
+
+        public void Read(Sample sample)
+        {
+            NetworkInterface[] adapters;
+            try { adapters = NetworkInterface.GetAllNetworkInterfaces(); }
+            catch (NetworkInformationException) { return; }
+
+            var current = new Dictionary<string, NetworkCounters>();
+            bool active = false;
+            foreach (var adapter in adapters)
+            {
+                if (adapter.OperationalStatus != OperationalStatus.Up ||
+                    adapter.NetworkInterfaceType == NetworkInterfaceType.Loopback ||
+                    adapter.NetworkInterfaceType == NetworkInterfaceType.Tunnel) continue;
+
+                active = true;
+                try
+                {
+                    var statistics = adapter.GetIPStatistics();
+                    current[adapter.Id] = new NetworkCounters
+                    {
+                        Received = statistics.BytesReceived,
+                        Sent = statistics.BytesSent
+                    };
+                }
+                catch (NetworkInformationException) { }
+            }
+
+            long tick = Stopwatch.GetTimestamp();
+            double elapsed = (tick - previousTick) / (double)Stopwatch.Frequency;
+            if (!active)
+            {
+                sample.DownloadRate = 0;
+                sample.UploadRate = 0;
+            }
+            else if (previousTick != 0 && elapsed > 0)
+            {
+                foreach (var reading in current)
+                {
+                    NetworkCounters before;
+                    var after = reading.Value;
+                    if (!previous.TryGetValue(reading.Key, out before) ||
+                        after.Received < before.Received || after.Sent < before.Sent) continue;
+
+                    sample.DownloadRate = (sample.DownloadRate ?? 0) + (after.Received - before.Received) / elapsed;
+                    sample.UploadRate = (sample.UploadRate ?? 0) + (after.Sent - before.Sent) / elapsed;
+                }
+            }
+
+            previous = current;
+            previousTick = tick;
+        }
+
+        private struct NetworkCounters
+        {
+            public long Received, Sent;
         }
     }
 

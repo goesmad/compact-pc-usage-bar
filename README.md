@@ -1,6 +1,6 @@
 # Compact PC Usage Bar
 
-A small, always-on-top Windows bar for CPU, RAM, GPU, disk space and fan speeds. It uses the layout and tray controls of [Compact AI Usage Bar](https://github.com/goesmad/compact-ai-usage-bar) and runs alongside it.
+A small, always-on-top Windows bar for CPU, RAM, GPU, disk activity, network traffic and fan speeds. It uses the layout and tray controls of [Compact AI Usage Bar](https://github.com/goesmad/compact-ai-usage-bar) and runs alongside it.
 
 ![Compact PC Usage Bar with demo readings](assets/screenshot.png)
 
@@ -13,9 +13,9 @@ A small, always-on-top Windows bar for CPU, RAM, GPU, disk space and fan speeds.
 
 ## Read the bar
 
-1. **CPU, RAM and GPU** show usage. **Disk** shows used space as a percentage of the combined capacity of fixed local volumes.
-2. **CPU fan**, **NZXT** and **GPU fan** show RPM. The NZXT numbers are channels 1, 2 and 3 in order. GPU fans show percentages if the driver exposes a percentage without a tachometer reading.
-3. Click the bar for fan names, individual drives and combined disk read/write rates. A dot marks an unavailable reading. A zero is a reading reported by the sensor.
+1. **CPU, RAM and GPU** show usage as percentages. **DISK** shows combined read/write rates and **NET** shows combined download/upload rates. Both use KB/s or MB/s based on the speed.
+2. **FAN_CPU** shows the CPU fan. **FAN_1**, **FAN_2** and **FAN_3** are the NZXT channels. **FAN_GPU** lists the GPU fan speeds in order. Fan speeds are in RPM unless the driver reports a percentage. A fan appears when its sensor has a reading, including 0 RPM.
+3. Click the bar for total disk space, individual drives, and fan details. NET counts active network interfaces, excluding loopback and tunnels.
 4. Drag the bar to move it. Right-click to hide it in the tray or exit. Double-click its green PC tray icon to bring it back.
 
 The bar reads the three speed channels of supported NZXT Smart Device V2 and RGB & Fan Controller models, including USB `1E71:2006`. Keep NZXT CAM running to enable the controller’s telemetry stream. The controller reports one tachometer per channel. If multiple fans share a splitter, they share that channel's reading. Motherboard and GPU fan readings depend on the sensors each device exposes.

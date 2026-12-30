@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Text;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -76,8 +77,12 @@ namespace CompactPcUsageBar
         private static readonly Color Green = Color.FromArgb(91, 248, 116);
         private static readonly Color Yellow = Color.FromArgb(255, 221, 80);
         private static readonly Color Rose = Color.FromArgb(255, 102, 120);
-        private const TextFormatFlags TextFlags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine |
-            TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix;
+        private readonly StringFormat stripFormat = new StringFormat(StringFormat.GenericTypographic)
+        {
+            FormatFlags = StringFormatFlags.FitBlackBox | StringFormatFlags.NoClip |
+                StringFormatFlags.NoWrap | StringFormatFlags.MeasureTrailingSpaces,
+            LineAlignment = StringAlignment.Center
+        };
 
         private readonly Preferences preferences = Preferences.Load();
         private readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 2000 };
@@ -197,71 +202,72 @@ namespace CompactPcUsageBar
         {
             var sample = current ?? new Sample();
             parts.Clear();
-            int left = Pixels(5);
-            AddMetric(ref left, "CPU", sample.Cpu);
-            AddMetric(ref left, " RAM", sample.Ram);
-            AddMetric(ref left, " GPU", sample.Gpu);
-            AddMetric(ref left, " Disk", sample.Disk);
+            AddMetric("CPU", sample.Cpu);
+            AddMetric("RAM", sample.Ram);
+            AddMetric("GPU", sample.Gpu);
+            AddReading("DISK", Rates(sample.ReadRate, sample.WriteRate), Ink);
+            AddReading("NET", Rates(sample.DownloadRate, sample.UploadRate), Ink);
 
-            Fan cpu = sample.Fans.FirstOrDefault(fan => fan.Name == "CPU fan");
-            var nzxt = sample.Fans.Where(fan => fan.Group == FanGroup.Nzxt).ToArray();
-            AddPart(ref left, " | CPU fan ", LabelInk, label);
-            AddFan(ref left, cpu);
-            AddPart(ref left, " NZXT ", LabelInk, label);
-            for (int index = 0; index < Math.Max(3, nzxt.Length); index++)
+            foreach (var fan in sample.Fans.Where(fan => fan.Speed.HasValue))
             {
-                if (index > 0) AddPart(ref left, "/", LabelInk, label);
-                AddFan(ref left, index < nzxt.Length ? nzxt[index] : null);
+                if (fan.Name == Fan.CpuName || fan.Group == FanGroup.Nzxt)
+                    AddReading(fan.Name, FanSpeed(fan), Ink);
             }
 
-            var gpu = sample.Fans.Where(fan => fan.Group == FanGroup.Gpu).ToArray();
-            AddPart(ref left, " GPU fan ", LabelInk, label);
-            for (int index = 0; index < Math.Max(1, gpu.Length); index++)
+            var gpuSpeeds = sample.Fans.Where(fan => fan.Group == FanGroup.Gpu && fan.Speed.HasValue)
+                .Select(FanSpeed).ToArray();
+            if (gpuSpeeds.Length > 0)
+                AddReading("FAN_GPU", String.Join("/", gpuSpeeds), Ink);
+
+            AccessibleDescription = String.Concat(parts.Select(part => part.Text));
+            float left = Pixels(5);
+            using (var graphics = Graphics.FromHwnd(IntPtr.Zero))
             {
-                if (index > 0) AddPart(ref left, "/", LabelInk, label);
-                AddFan(ref left, index < gpu.Length ? gpu[index] : null);
+                graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                foreach (var part in parts)
+                {
+                    part.Left = left;
+                    left += graphics.MeasureString(part.Text, part.Font, PointF.Empty, stripFormat).Width;
+                }
             }
 
-            AccessibleDescription = "CPU " + DetailPercent(sample.Cpu) + ", RAM " + DetailPercent(sample.Ram) +
-                ", GPU " + DetailPercent(sample.Gpu) + ", disk " + DetailPercent(sample.Disk) + ". " +
-                String.Join(", ", sample.Fans.Select(fan => fan.Name + " " + fan.Value));
             int oldRight = Right;
             bool atRight = Visible && oldRight == Screen.FromRectangle(Bounds).WorkingArea.Right;
-            ClientSize = new Size(left + Pixels(5), Pixels(19));
+            ClientSize = new Size((int)Math.Ceiling(left) + Pixels(5), Pixels(19));
             if (atRight) Left = oldRight - Width;
             if (Visible && !dragging) KeepOnScreen(false);
             Invalidate();
         }
 
-        private void AddMetric(ref int left, string name, int? percent)
+        private void AddMetric(string name, int? percent)
         {
-            AddPart(ref left, name + " ", LabelInk, label);
             Color color = !percent.HasValue ? LabelInk : percent >= 90 ? Rose : percent >= 75 ? Yellow : Green;
-            AddPart(ref left, Percent(percent), color, bold);
+            AddReading(name, Percent(percent), color);
         }
 
-        private void AddFan(ref int left, Fan fan)
+        private void AddReading(string name, string reading, Color color)
         {
-            bool available = fan != null && fan.Speed.HasValue;
-            string unit = fan == null ? "RPM" : fan.Unit;
-            string value = !available ? "·" : fan.Speed.Value.ToString(CultureInfo.CurrentCulture) + (unit == "%" ? "%" : "");
-            AddPart(ref left, value, available ? Ink : LabelInk, bold);
+            string separator = parts.Count == 0 ? "" : " ";
+            parts.Add(new Part { Text = separator + name + " ", Color = LabelInk, Font = label });
+            parts.Add(new Part { Text = reading, Color = color, Font = bold });
         }
 
-        private void AddPart(ref int left, string text, Color color, Font font)
+        private static string FanSpeed(Fan fan)
         {
-            int width = TextRenderer.MeasureText(text, font, Size.Empty, TextFlags).Width;
-            parts.Add(new Part { Text = text, Left = left, Width = width, Color = color, Font = font });
-            left += width;
+            return fan.Speed.Value.ToString(CultureInfo.CurrentCulture) + (fan.Unit == "%" ? "%" : "");
         }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
+            e.Graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             foreach (var part in parts)
             {
-                var bounds = new Rectangle(part.Left, 0, part.Width, ClientSize.Height);
-                TextRenderer.DrawText(e.Graphics, part.Text, part.Font, bounds, part.Color, TextFlags);
+                using (var brush = new SolidBrush(part.Color))
+                {
+                    var bounds = new RectangleF(part.Left, 0, ClientSize.Width - part.Left, ClientSize.Height);
+                    e.Graphics.DrawString(part.Text, part.Font, brush, bounds, stripFormat);
+                }
             }
         }
 
@@ -315,11 +321,18 @@ namespace CompactPcUsageBar
                 rows.Add(new[] { "RAM used", Capacity(sample.Ram, sample.UsedRam, sample.TotalRam) });
                 rows.Add(new[] { sample.GpuName ?? "GPU usage", DetailPercent(sample.Gpu) });
                 rows.Add(new[] { "Disk space used", Capacity(sample.Disk, (ulong)sample.UsedDisk, (ulong)sample.TotalDisk) });
-                if (sample.ReadRate.HasValue || sample.WriteRate.HasValue)
-                    rows.Add(new[] { "Disk read / write", Rate(sample.ReadRate) + " / " + Rate(sample.WriteRate) });
+                string diskRates = Rates(sample.ReadRate, sample.WriteRate);
+                string networkRates = Rates(sample.DownloadRate, sample.UploadRate);
+                rows.Add(new[] { "Disk read / write", diskRates == "·" ? "Unavailable" : diskRates });
+                rows.Add(new[] { "Network download / upload", networkRates == "·" ? "Unavailable" : networkRates });
                 foreach (var disk in sample.Disks)
                     rows.Add(new[] { disk.Name, Bytes((ulong)disk.Used) + " / " + Bytes((ulong)disk.Total) });
-                foreach (var fan in sample.Fans) rows.Add(new[] { fan.Name, fan.Value });
+                int gpuFanNumber = 0;
+                foreach (var fan in sample.Fans)
+                {
+                    string name = fan.Group == FanGroup.Gpu ? "FAN_GPU " + (++gpuFanNumber) : fan.Name;
+                    if (fan.Speed.HasValue) rows.Add(new[] { name, fan.Value });
+                }
                 if (sample.BoardStatus != null) rows.Add(new[] { sample.BoardStatus, "" });
                 if (sample.NzxtStatus != null)
                     rows.Add(new[] { sample.NzxtStatus, "" });
@@ -367,9 +380,17 @@ namespace CompactPcUsageBar
             return (bytes / gib).ToString("0.#") + " GiB";
         }
 
-        private static string Rate(double? rate)
+        private static string Rates(double? first, double? second)
         {
-            return rate.HasValue ? (rate.Value / (1024 * 1024)).ToString("0.##") + " MiB/s" : "Unavailable";
+            if (!first.HasValue && !second.HasValue) return "·";
+            bool megabytes = Math.Max(first ?? 0, second ?? 0) >= 1000000;
+            double unit = megabytes ? 1000000 : 1000;
+            return RateNumber(first, unit) + "/" + RateNumber(second, unit) + (megabytes ? " MB/s" : " KB/s");
+        }
+
+        private static string RateNumber(double? rate, double unit)
+        {
+            return rate.HasValue ? (rate.Value / unit).ToString("0.##") : "·";
         }
 
         private void PositionOverlay()
@@ -460,6 +481,7 @@ namespace CompactPcUsageBar
                 trayMenu.Dispose();
                 if (details != null) details.Dispose();
                 if (Icon != null) Icon.Dispose();
+                stripFormat.Dispose();
                 label.Dispose();
                 bold.Dispose();
             }
@@ -469,7 +491,7 @@ namespace CompactPcUsageBar
         private sealed class Part
         {
             public string Text;
-            public int Left, Width;
+            public float Left;
             public Color Color;
             public Font Font;
         }
