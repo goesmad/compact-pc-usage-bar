@@ -1,6 +1,6 @@
 # Compact PC Usage Bar
 
-A small, always-on-top Windows bar for CPU, RAM, GPU, disk activity, network traffic and fan speeds. It uses the layout and tray controls of [Compact AI Usage Bar](https://github.com/goesmad/compact-ai-usage-bar) and runs alongside it.
+A small, always-on-top Windows bar for CPU, RAM, GPU, disk activity, network traffic and fan speeds. It uses the layout and tray controls of Compact AI Usage Bar and runs alongside it.
 
 ![Compact PC Usage Bar with demo readings](assets/screenshot.png)
 

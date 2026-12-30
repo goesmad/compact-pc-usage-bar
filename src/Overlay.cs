@@ -76,6 +76,9 @@ namespace CompactPcUsageBar
         private static readonly Color Green = Color.FromArgb(91, 248, 116);
         private static readonly Color Yellow = Color.FromArgb(255, 221, 80);
         private static readonly Color Rose = Color.FromArgb(255, 102, 120);
+        private static readonly Color Cyan = Color.FromArgb(21, 239, 255);
+        private static readonly Color Pink = Color.FromArgb(255, 91, 220);
+        private static readonly Color Amber = Color.FromArgb(255, 189, 47);
         private const TextFormatFlags TextFlags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine |
             TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix;
 
@@ -200,19 +203,19 @@ namespace CompactPcUsageBar
             AddMetric("CPU", sample.Cpu);
             AddMetric("RAM", sample.Ram);
             AddMetric("GPU", sample.Gpu);
-            AddReading("DISK", TotalRate(sample.ReadRate, sample.WriteRate), Ink);
-            AddReading("NET", TotalRate(sample.DownloadRate, sample.UploadRate), Ink);
+            AddReading("DISK", TotalRate(sample.ReadRate, sample.WriteRate), Cyan);
+            AddReading("NET", TotalRate(sample.DownloadRate, sample.UploadRate), Pink);
 
             foreach (var fan in sample.Fans.Where(fan => fan.Speed.HasValue))
             {
                 if (fan.Name == Fan.CpuName || fan.Group == FanGroup.Nzxt)
-                    AddReading(fan.Name, FanSpeed(fan), Ink);
+                    AddReading(fan.Name, FanSpeed(fan), Amber);
             }
 
             var gpuSpeeds = sample.Fans.Where(fan => fan.Group == FanGroup.Gpu && fan.Speed > 0)
                 .Select(FanSpeed).ToArray();
             if (gpuSpeeds.Length > 0)
-                AddReading("FAN_GPU", String.Join("/", gpuSpeeds), Ink);
+                AddReading("FAN_GPU", String.Join("/", gpuSpeeds), Amber);
 
             AccessibleDescription = String.Concat(parts.Select(part => part.Text));
             int left = Pixels(5);
